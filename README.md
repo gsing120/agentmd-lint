@@ -8,6 +8,7 @@ It looks for stale references and common instruction-file hygiene problems:
 - Estimated token count and a configurable token-budget warning
 - Broken relative paths referenced in backticks, such as `` `src/app.py` ``
 - Broken relative Markdown links and same-file heading anchors
+- Missing npm and Yarn scripts in a neighbouring `package.json`
 - Duplicate instruction lines
 - Simple conflicting-directive heuristics, such as tabs versus spaces
 - Missing recognisable commands, testing, or boundaries content
@@ -69,6 +70,20 @@ agentmd-lint --json AGENTS.md
 Errors currently include broken links, broken referenced paths, broken
 anchors, and files estimated at more than twice the token budget. Other
 checks are warnings.
+
+### Package scripts
+
+`MISSING_SCRIPT` warns when a command such as `npm run build`, `npm run-script lint`
+or `yarn run test:unit` names a script missing from the `package.json` beside
+the instruction file. Update the command or add the script to `scripts`.
+Review the warning if Yarn resolves the name to a binary or another workspace.
+
+The check reads inline code and commands at the start of a line or list item,
+including in shell fences. It skips unreadable manifests, workspace overrides
+and optional npm runs. Yarn passes `--if-present` to the script instead.
+It skips `run env` because npm and Yarn Classic provide it, even though newer
+Yarn versions may require an explicit script. It does not execute commands,
+interpret shell expressions or guess whether `yarn build` is a script.
 
 ## GitHub Action example
 

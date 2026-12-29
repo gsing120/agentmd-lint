@@ -34,6 +34,71 @@ class LinterTests(unittest.TestCase):
         self.assertEqual(result["findings"], [])
         self.assertGreater(result["estimated_tokens"], 0)
 
+    def test_missing_package_scripts_are_warnings_on_the_command_lines(self):
+        result = lint_file(FIXTURES / "scripts" / "AGENTS.md")
+        self.assertEqual(result["errors"], 0)
+        self.assertEqual(result["warnings"], 2)
+        for finding, line, name in zip(result["findings"], (4, 10), ("lint", "test:e2e")):
+            self.assertEqual(finding["code"], "MISSING_SCRIPT")
+            self.assertEqual(finding["line"], line)
+            self.assertIn(name, finding["message"])
+            self.assertIn("package.json", finding["message"])
+
+    def test_package_script_check_needs_a_usable_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "AGENTS.md"
+            path.write_text("Run `npm run check`.\n", encoding="utf-8")
+            self.assertNotIn("MISSING_SCRIPT", codes(lint_file(path)))
+            manifest = path.with_name("package.json")
+            # Older decoders raise RecursionError. Others can read the script.
+            depth = sys.getrecursionlimit()
+            nested = '{"scripts":{"check":"echo ok"},"other":' + "[" * depth + "]" * depth + "}"
+            for content in ("{", "[]", '{"scripts": null}', nested):
+                with self.subTest(content=content[:20]):
+                    manifest.write_text(content, encoding="utf-8")
+                    self.assertNotIn("MISSING_SCRIPT", codes(lint_file(path)))
+            manifest.write_text("{}", encoding="utf-8")
+            self.assertIn("MISSING_SCRIPT", codes(lint_file(path)))
+
+    def test_package_scripts_skip_ambiguous_or_optional_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "CLAUDE.md"
+            path.with_name("package.json").write_text("{}", encoding="utf-8")
+            path.write_text(
+                "Use `yarn install` or `npm install`.\n"
+                "Try `npm run prepare --if-present`.\n"
+                "Use `npm run test --workspace web` for the frontend.\n"
+                "```text\nnpm run example\n```\n"
+                "$ npm run-script check:types -- --if-present\n",
+                encoding="utf-8",
+            )
+            warnings = [f for f in lint_file(path)["findings"] if f["code"] == "MISSING_SCRIPT"]
+            self.assertEqual([f["line"] for f in warnings], [7])
+
+    def test_package_script_command_contexts(self):
+        cases = [
+            ("npm run lint # see `docs` and `yarn run build`", ["npm run lint", "yarn run build"]),
+            ("- npm run check", ["npm run check"]),
+            ("1. $ yarn run types", ["yarn run types"]),
+            ("Try `npm run lint -- --fix` here.", ["npm run lint"]),
+            ("npm run env\nyarn run env", []),
+            ("yarn run stale --if-present", ["yarn run stale"]),
+            ("npm run stale --if-present=true", []),
+            ("npm run stale --if-present=false", ["npm run stale"]),
+            ("~~~text\nnpm run example\n~~~", []),
+            ("````sh\nyarn run test\n````", ["yarn run test"]),
+            ("~~~~text\n~~~\n```\nnpm run example\n~~~~", []),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "AGENTS.md"
+            path.with_name("package.json").write_text("{}", encoding="utf-8")
+            for text, expected in cases:
+                with self.subTest(text=text):
+                    path.write_text(text, encoding="utf-8")
+                    findings = lint_file(path)["findings"]
+                    found = [f["evidence"] for f in findings if f["code"] == "MISSING_SCRIPT"]
+                    self.assertCountEqual(found, expected)
+
     def test_bad_fixture_reports_expected_problems(self):
         result = lint_file(BAD, max_line_length=200)
         self.assertTrue(

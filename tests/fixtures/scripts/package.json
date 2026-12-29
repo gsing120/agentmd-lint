@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "build": "echo build",
+    "test:unit": "echo tests"
+  }
+}
